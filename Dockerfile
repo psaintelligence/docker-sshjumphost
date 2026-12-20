@@ -38,7 +38,7 @@ RUN printf '# \n# sshjumphost\n# version: %s (%s)\n# documentation: https://gith
 
 LABEL org.opencontainers.image.title="Docker SSH JumpHost" \
       org.opencontainers.image.description="Containerized OpenSSH bastion / jump host supporting SSH key and User-CA authentication" \
-      org.opencontainers.image.authors="Nicholas de Jong <ndejong@psaintelligence.ai>" \
+      org.opencontainers.image.authors="Nicholas de Jong <ndejong@psaintelligence.com>" \
       org.opencontainers.image.vendor="PSA Intelligence" \
       org.opencontainers.image.source="https://github.com/psaintelligence/docker-sshjumphost" \
       org.opencontainers.image.url="https://github.com/psaintelligence/docker-sshjumphost" \
