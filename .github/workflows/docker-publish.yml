@@ -17,7 +17,7 @@ permissions: {}
 
 jobs:
   container:
-    uses: psaintelligence/github-workflows-public/.github/workflows/container-publish.yml@73871dc8a6352a890efbdbb2464b535affc55810 # v1.0.0
+    uses: psaintelligence/github-workflows-public/.github/workflows/container-publish.yml@b1e23c289c5910602283fec97d983607f673dd21 # v1.1.0
     permissions:
       contents: read
       packages: write
@@ -27,6 +27,7 @@ jobs:
     with:
       image_name: sshjumphost
       require_tests: true
+      shellcheck_files: "sshjumphost tests/run.sh"
     secrets:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

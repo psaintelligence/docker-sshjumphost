@@ -12,7 +12,7 @@ permissions: {}
 
 jobs:
   sync:
-    uses: psaintelligence/github-workflows-public/.github/workflows/container-dockerhub-description.yml@73871dc8a6352a890efbdbb2464b535affc55810 # v1.0.0
+    uses: psaintelligence/github-workflows-public/.github/workflows/container-dockerhub-description.yml@b1e23c289c5910602283fec97d983607f673dd21 # v1.1.0
     permissions:
       contents: read
     with:
