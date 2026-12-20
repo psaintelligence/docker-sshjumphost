@@ -97,6 +97,16 @@ cosign verify ghcr.io/psaintelligence/sshjumphost:latest \
 | `BUILD_DATE` | `unknown` | OCI `org.opencontainers.image.created` label |
 
 ```bash
+make build  # Build local image with Git/date OCI labels
+make lint   # Run Hadolint, ShellCheck, compose, and README checks
+make test   # Run container smoke & live SSH authentication tests (./tests/run.sh)
+make scan   # Run Trivy vulnerability scan (HIGH,CRITICAL)
+make check  # Run lint, test, and scan
+```
+
+Or run directly:
+
+```bash
 docker build -t ghcr.io/psaintelligence/sshjumphost:local .
 
 # Run container smoke & live SSH authentication tests

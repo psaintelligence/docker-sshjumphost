@@ -11,15 +11,15 @@
 .vscode/
 *.swp
 
-# Local development, examples & tests
-dev/
-_dev/
-examples/
-tests/
+# Local development
+/_dev/
 
-# Docs
+# Docs, build tooling, examples & tests (not needed in image)
+Makefile
 README.md
 LICENSE
+examples/
+tests/
 
 # OS
 .DS_Store
