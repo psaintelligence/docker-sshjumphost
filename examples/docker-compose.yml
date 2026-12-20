@@ -1,14 +1,13 @@
-
 services:
 
   externalhost01:
-    # Description :
+    # Description:
     #  - username adjusted to "awesome" rather than the default "sshjumphost"
     #  - ssh key(s) supplied via environment variable in this example externalhost01
     #  - mount /data/hostkeys to store the hostkeys so these remain persistent on restart
-    #  - this host is attached to the "awesome_network" that the "internalhost01" is also attached to below
+    #  - attached to "awesome_network" alongside "internalhost01" below
 
-    image: threatpatrols/sshjumphost:latest
+    image: ghcr.io/psaintelligence/sshjumphost:latest
     restart: unless-stopped
     ports:
       - 22222:22/tcp
@@ -17,19 +16,17 @@ services:
     networks:
       - awesome_network
     environment:
-      SSH_USERNAME: "awesome"  # NB: default = sshjumphost
-      SSH_AUTHORIZED_KEYS: "sk-ecdsa-sha2-nistp256@openssh.com xxxxxxxxxxxxxxxxxxxxxxxxx"  # NB: use your ssh key(s) here
+      SSH_USERNAME: "awesome"
+      SSH_AUTHORIZED_KEYS: "sk-ecdsa-sha2-nistp256@openssh.com xxxxxxxxxxxxxxxxxxxxxxxxx"
 
   internalhost01:
-    # Description :
-    #  - username here is also adjusted to "awesome" rather than the default "sshjumphost"
-    #  - ssh key(s) supplied via volume mount in this example internalhost01, alternative would be to simply
-    #    mount "/data/userkeys/authorized_keys" and not set SSH_AUTHORIZED_KEYS
-    #  - mount /data/hostkeys to store the hostkeys so these remain persistent on restart
-    #  - this host is also attached to the "awesome_network" which makes it reachable from the above externalhost01 host
-    #  - this host has SSH_SHELL defined which hence provides the user with a shell for the sake of the example
+    # Description:
+    #  - username adjusted to "awesome"
+    #  - ssh key(s) supplied via volume mount (or mount directly to /data/userkeys/authorized_keys)
+    #  - mount /data/hostkeys to keep hostkeys persistent across restarts
+    #  - sets SSH_SHELL=/bin/bash to enable a login shell on the internal host
 
-    image: threatpatrols/sshjumphost:latest
+    image: ghcr.io/psaintelligence/sshjumphost:latest
     restart: unless-stopped
     volumes:
       - "hostkeys_internalhost01:/data/hostkeys"
@@ -39,7 +36,7 @@ services:
     environment:
       SSH_USERNAME: "awesome"
       SSH_SHELL: "/bin/bash"
-      SSH_AUTHORIZED_KEYS: "/data/userkeys/awesome_authorized_keys"  # NB: name of mount above
+      SSH_AUTHORIZED_KEYS: "/data/userkeys/awesome_authorized_keys"
 
 networks:
   awesome_network:

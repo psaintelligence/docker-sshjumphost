@@ -1,53 +1,54 @@
+# syntax=docker/dockerfile:1
 
 # https://hub.docker.com/_/debian/tags
-FROM debian:stable-slim
-
-# Hello
-LABEL maintainer="Nicholas de Jong <ndejong@threatpatrols.com>"
-LABEL source="https://github.com/threatpatrols/docker-sshjumphost"
-
-ARG COMMIT_REF="${COMMIT_REF}"
-LABEL COMMIT_REF="${COMMIT_REF}"
-
-ARG COMMIT_HASH="${COMMIT_HASH}"
-LABEL COMMIT_HASH="${COMMIT_HASH}"
+FROM docker.io/library/debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
 
 ENV DATA_PATH="/data"
 
-RUN set -x && \
+# Install OpenSSH server/client and networking tools
+# hadolint ignore=DL3008
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean && \
+    export DEBIAN_FRONTEND=noninteractive && \
     apt-get update && \
-    apt-get upgrade -y && \
-    apt-get install -y openssh-server openssh-client iputils-ping iproute2 netcat-openbsd && \
-    apt-get install -y ash && \
-    \
-    systemctl disable ssh && \
-    mv /etc/ssh/ssh*_config /tmp/ && \
-    rm -Rf /etc/ssh/* && \
-    mv /tmp/ssh*_config /etc/ssh/ && \
-    mkdir /run/sshd && \
+    apt-get upgrade -y --no-install-recommends && \
+    apt-get install -y --no-install-recommends \
+        adduser \
+        iproute2 \
+        iputils-ping \
+        netcat-openbsd \
+        openssh-client \
+        openssh-server && \
+    ln -sf /bin/dash /bin/ash && \
+    rm -f /etc/ssh/ssh_host_* && \
+    mkdir -p /run/sshd "${DATA_PATH}/cakeys" "${DATA_PATH}/hostkeys" "${DATA_PATH}/userkeys" && \
     chown root:root /run/sshd && \
-    \
-    apt-get clean && \
     apt-get autoremove -y && \
     rm -rf /var/lib/apt/lists/*
 
-RUN set -x && \
-    echo "# " > /etc/motd && \
-    echo "# sshjumphost" >> /etc/motd && \
-    echo "# version: ${COMMIT_REF} (${COMMIT_HASH})" >> /etc/motd && \
-    echo "# documentation: https://github.com/threatpatrols/docker-sshjumphost" >> /etc/motd && \
-    echo "# " >> /etc/motd && \
-    echo "# NB: set the SSH_SHELL environment variable to enable a login-shell at the sshjumphost." >> /etc/motd && \
-    echo "# " >> /etc/motd
+COPY --chmod=0755 sshjumphost /usr/sbin/sshjumphost
 
-COPY sshjumphost /usr/sbin/sshjumphost
+# Build metadata for MOTD and OCI labels (placed late to preserve layer cache)
+ARG COMMIT_REF="unknown"
+ARG COMMIT_HASH="unknown"
+ARG BUILD_DATE="unknown"
 
-RUN set -x && \
-    chmod +x /usr/sbin/sshjumphost && \
-    mkdir -p ${DATA_PATH}/cakeys && \
-    mkdir -p ${DATA_PATH}/hostkeys && \
-    mkdir -p ${DATA_PATH}/userkeys
+RUN printf '# \n# sshjumphost\n# version: %s (%s)\n# documentation: https://github.com/psaintelligence/docker-sshjumphost\n# \n# NB: set the SSH_SHELL environment variable to enable a login-shell at the sshjumphost.\n# \n' \
+        "${COMMIT_REF}" "${COMMIT_HASH}" > /etc/motd
 
-VOLUME ${DATA_PATH}/hostkeys
+LABEL org.opencontainers.image.title="Docker SSH JumpHost" \
+      org.opencontainers.image.description="Containerized OpenSSH bastion / jump host supporting SSH key and User-CA authentication" \
+      org.opencontainers.image.authors="Nicholas de Jong <ndejong@psaintelligence.ai>" \
+      org.opencontainers.image.vendor="PSA Intelligence" \
+      org.opencontainers.image.source="https://github.com/psaintelligence/docker-sshjumphost" \
+      org.opencontainers.image.url="https://github.com/psaintelligence/docker-sshjumphost" \
+      org.opencontainers.image.documentation="https://github.com/psaintelligence/docker-sshjumphost#readme" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="${COMMIT_REF}" \
+      org.opencontainers.image.revision="${COMMIT_HASH}" \
+      org.opencontainers.image.created="${BUILD_DATE}"
 
-ENTRYPOINT ["sshjumphost"]
+EXPOSE 22
+VOLUME /data/hostkeys
+
+ENTRYPOINT ["/usr/sbin/sshjumphost"]

@@ -1,0 +1,32 @@
+name: Container Build & Publish
+
+on:
+  pull_request:
+    branches:
+      - main
+      - dev
+  push:
+    branches:
+      - main
+      - dev
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  container:
+    uses: psaintelligence/github-workflows-public/.github/workflows/container-publish.yml@9743d550462883377e4bca0ae14dbcea32b9244a # v1.0.0
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+      id-token: write
+      attestations: write
+    with:
+      image_name: sshjumphost
+      require_tests: true
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

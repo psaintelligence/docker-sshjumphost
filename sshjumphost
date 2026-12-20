@@ -1,5 +1,7 @@
 #!/usr/bin/env sh
 
+set -eu
+
 DATA_PATH="/data"
 USER_PATH="${DATA_PATH}/home"
 USER_SHELL="/bin/dd"
@@ -7,20 +9,36 @@ USER_USERNAME="sshjumphost"
 USER_UID=4095
 USER_GID=4095
 USER_AUTHORIZED_KEYS_FILE="${DATA_PATH}/userkeys/authorized_keys"
+USER_AUTHORIZED_KEYS_FINGERPRINTS=""
 SERVER_TRUSTED_USER_CA_KEYS_FILE="${DATA_PATH}/cakeys/trusted_keys"
 SERVER_AUTHORIZED_PRINCIPALS_FILE="${DATA_PATH}/cakeys/authorized_principals"
+
+SSH_USERNAME="${SSH_USERNAME:-}"
+SSH_AUTHORIZED_KEYS="${SSH_AUTHORIZED_KEYS:-}"
+SSH_SHELL="${SSH_SHELL:-}"
+SSHD_TRUSTED_USER_CA_KEYS="${SSHD_TRUSTED_USER_CA_KEYS:-}"
+SSHD_PUBKEY_AUTHENTICATION="${SSHD_PUBKEY_AUTHENTICATION:-yes}"
+SSHD_GATEWAY_PORTS="${SSHD_GATEWAY_PORTS:-no}"
+SSHD_PERMIT_TUNNEL="${SSHD_PERMIT_TUNNEL:-no}"
+SSHD_X11_FORWARDING="${SSHD_X11_FORWARDING:-no}"
+SSHD_ALLOW_TCP_FORWARDING="${SSHD_ALLOW_TCP_FORWARDING:-yes}"
+SSHD_ALLOW_AGENT_FORWARDING="${SSHD_ALLOW_AGENT_FORWARDING:-yes}"
+SSHD_PERMIT_ROOT_LOGIN="${SSHD_PERMIT_ROOT_LOGIN:-no}"
+SSHD_LISTEN_ADDRESS="${SSHD_LISTEN_ADDRESS:-}"
+SSHD_LISTEN_PORT="${SSHD_LISTEN_PORT:-}"
+SSHD_LOGLEVEL="${SSHD_LOGLEVEL:-}"
 
 # =============================================================================
 
 if [ -n "${SSH_USERNAME}" ]; then
-  USER_USERNAME=$(echo "${SSH_USERNAME}" | tr -cd '0-9A-Za-z' | head -c32 | tr '[:upper:]' '[:lower:]')
+  USER_USERNAME="$(printf '%s' "${SSH_USERNAME}" | tr -cd '0-9A-Za-z' | head -c 32 | tr '[:upper:]' '[:lower:]')"
 fi
 
 if [ -n "${SSH_AUTHORIZED_KEYS}" ]; then
   if [ -f "${SSH_AUTHORIZED_KEYS}" ]; then
     USER_AUTHORIZED_KEYS_FILE="${SSH_AUTHORIZED_KEYS}"
   else
-    echo "${SSH_AUTHORIZED_KEYS}" > "${USER_AUTHORIZED_KEYS_FILE}"
+    printf '%s\n' "${SSH_AUTHORIZED_KEYS}" > "${USER_AUTHORIZED_KEYS_FILE}"
   fi
 fi
 
@@ -28,7 +46,7 @@ if [ -n "${SSH_SHELL}" ]; then
   if [ -f "${SSH_SHELL}" ]; then
     USER_SHELL="${SSH_SHELL}"
   else
-    echo "WARNING: SSH_SHELL supplied but ${SSH_SHELL} is not available!"
+    echo "WARNING: SSH_SHELL supplied but ${SSH_SHELL} is not available!" >&2
   fi
 fi
 
@@ -39,167 +57,147 @@ if [ -n "${SSHD_TRUSTED_USER_CA_KEYS}" ]; then
   if [ -f "${SSHD_TRUSTED_USER_CA_KEYS}" ]; then
     SERVER_TRUSTED_USER_CA_KEYS_FILE="${SSHD_TRUSTED_USER_CA_KEYS}"
   else
-    echo "${SSHD_TRUSTED_USER_CA_KEYS}" > "${SERVER_TRUSTED_USER_CA_KEYS_FILE}"
+    printf '%s\n' "${SSHD_TRUSTED_USER_CA_KEYS}" > "${SERVER_TRUSTED_USER_CA_KEYS_FILE}"
   fi
 fi
 
-# https://man.openbsd.org/sshd_config#PubkeyAuthentication
-if [ "$SSHD_PUBKEY_AUTHENTICATION" = "no" ]; then
-    CONFIG_PUBKEY_AUTHENTICATION="-o PubkeyAuthentication=no"
+OPT_PUBKEY_AUTHENTICATION="yes"
+[ "${SSHD_PUBKEY_AUTHENTICATION}" = "no" ] && OPT_PUBKEY_AUTHENTICATION="no"
+
+OPT_GATEWAY_PORTS="no"
+[ "${SSHD_GATEWAY_PORTS}" = "yes" ] && OPT_GATEWAY_PORTS="yes"
+
+OPT_PERMIT_TUNNEL="no"
+[ "${SSHD_PERMIT_TUNNEL}" = "yes" ] && OPT_PERMIT_TUNNEL="yes"
+
+OPT_X11_FORWARDING="no"
+[ "${SSHD_X11_FORWARDING}" = "yes" ] && OPT_X11_FORWARDING="yes"
+
+OPT_ALLOW_TCP_FORWARDING="yes"
+[ "${SSHD_ALLOW_TCP_FORWARDING}" = "no" ] && OPT_ALLOW_TCP_FORWARDING="no"
+
+OPT_ALLOW_AGENT_FORWARDING="yes"
+[ "${SSHD_ALLOW_AGENT_FORWARDING}" = "no" ] && OPT_ALLOW_AGENT_FORWARDING="no"
+
+OPT_PERMIT_ROOT_LOGIN="no"
+[ "${SSHD_PERMIT_ROOT_LOGIN}" = "yes" ] && OPT_PERMIT_ROOT_LOGIN="yes"
+
+if [ -n "${SSHD_LISTEN_ADDRESS}" ]; then
+  OPT_LISTEN_ADDRESS="$(printf '%s' "${SSHD_LISTEN_ADDRESS}" | tr -cd '.:0-9' | head -c 32)"
 else
-    CONFIG_PUBKEY_AUTHENTICATION="-o PubkeyAuthentication=yes"
+  OPT_LISTEN_ADDRESS="0.0.0.0"
 fi
 
-# https://man.openbsd.org/sshd_config#GatewayPorts
-if [ "$SSHD_GATEWAY_PORTS" = "yes" ]; then
-    CONFIG_GATEWAY_PORTS="-o GatewayPorts=yes"
+if [ -n "${SSHD_LISTEN_PORT}" ]; then
+  OPT_LISTEN_PORT="$(printf '%s' "${SSHD_LISTEN_PORT}" | tr -cd '0-9' | head -c 8)"
 else
-    CONFIG_GATEWAY_PORTS="-o GatewayPorts=no"
+  OPT_LISTEN_PORT="22"
 fi
 
-# https://man.openbsd.org/sshd_config#PermitTunnel
-if [ "$SSHD_PERMIT_TUNNEL" = "yes" ]; then
-    CONFIG_PERMIT_TUNNEL="-o PermitTunnel=yes"
+if [ -n "${SSHD_LOGLEVEL}" ]; then
+  OPT_LOGLEVEL="$(printf '%s' "${SSHD_LOGLEVEL}" | tr -cd '0-9A-Za-z' | head -c 32)"
 else
-    CONFIG_PERMIT_TUNNEL="-o PermitTunnel=no"
-fi
-
-# https://man.openbsd.org/sshd_config#X11Forwarding
-if [ "$SSHD_X11_FORWARDING" = "yes" ]; then
-    CONFIG_X11_FORWARDING="-o X11Forwarding=yes"
-else
-    CONFIG_X11_FORWARDING="-o X11Forwarding=no"
-fi
-
-# https://man.openbsd.org/sshd_config#AllowTcpForwarding
-if [ "$SSHD_ALLOW_TCP_FORWARDING" = "no" ]; then
-    CONFIG_ALLOW_TCP_FORWARDING="-o AllowTcpForwarding=no"
-else
-    CONFIG_ALLOW_TCP_FORWARDING="-o AllowTcpForwarding=yes"
-fi
-
-# https://man.openbsd.org/sshd_config#AllowAgentForwarding
-if [ "$SSHD_ALLOW_AGENT_FORWARDING" = "no" ]; then
-    CONFIG_ALLOW_AGENT_FORWARDING="-o AllowAgentForwarding=no"
-else
-    CONFIG_ALLOW_AGENT_FORWARDING="-o AllowAgentForwarding=yes"
-fi
-
-# https://man.openbsd.org/sshd_config#PermitRootLogin
-if [ "$SSHD_PERMIT_ROOT_LOGIN" = "yes" ]; then
-    CONFIG_PERMIT_ROOT_LOGIN="-o PermitRootLogin=yes"
-else
-    CONFIG_PERMIT_ROOT_LOGIN="-o PermitRootLogin=no"
-fi
-
-# https://man.openbsd.org/sshd_config#ListenAddress
-if [ -n "$SSHD_LISTEN_ADDRESS" ]; then
-    CONFIG_LISTEN_ADDRESS="-o ListenAddress=$(echo "${SSHD_LISTEN_ADDRESS}" | tr -cd '.:0-9' | head -c32)"
-else
-    CONFIG_LISTEN_ADDRESS="-o ListenAddress=0.0.0.0"
-fi
-
-# https://man.openbsd.org/sshd_config#Port
-if [ -n "$SSHD_LISTEN_PORT" ]; then
-    CONFIG_LISTEN_PORT="-o Port=$(echo "${SSHD_LISTEN_PORT}" | tr -cd '0-9' | head -c8)"
-else
-    CONFIG_LISTEN_PORT="-o Port=22"
-fi
-
-# https://man.openbsd.org/sshd_config#LogLevel
-if [ -n "$SSHD_LOGLEVEL" ]; then
-    CONFIG_LOGLEVEL="-o LogLevel=$(echo "${SSHD_LOGLEVEL}" | tr -cd '0-9A-Za-z' | head -c32)"
-else
-    CONFIG_LOGLEVEL="-o LogLevel=INFO"
+  OPT_LOGLEVEL="INFO"
 fi
 
 # =============================================================================
 
-# create user if not already exists
-if [ "$(id -u ${USER_USERNAME} 1>dev/null 2>/dev/null; echo $?)" -gt 0 ]; then
+# Create user if not already present
+if ! id -u "${USER_USERNAME}" >/dev/null 2>&1; then
   addgroup --quiet --gid "${USER_GID}" "${USER_USERNAME}"
-  adduser --quiet --gecos "" --disabled-password --home "${USER_PATH}" --shell "${USER_SHELL}" --ingroup "${USER_USERNAME}" --uid "${USER_UID}" "${USER_USERNAME}"
+  adduser --quiet --comment "" --disabled-password --home "${USER_PATH}" --shell "${USER_SHELL}" --ingroup "${USER_USERNAME}" --uid "${USER_UID}" "${USER_USERNAME}"
   sed -i "s/${USER_USERNAME}:!/${USER_USERNAME}:*/g" /etc/shadow
 fi
 
-# establish user authorized_keys file
+# Establish user authorized_keys file
+mkdir -p "${USER_PATH}"
 if [ -f "${USER_AUTHORIZED_KEYS_FILE}" ]; then
   mkdir -p "${USER_PATH}/.ssh"
   cp "${USER_AUTHORIZED_KEYS_FILE}" "${USER_PATH}/.ssh/authorized_keys"
+  chmod 700 "${USER_PATH}/.ssh"
   chmod 600 "${USER_PATH}/.ssh/authorized_keys"
-  USER_AUTHORIZED_KEYS_FINGERPRINTS="$(ssh-keygen -lf ${USER_PATH}/.ssh/authorized_keys)"
+  USER_AUTHORIZED_KEYS_FINGERPRINTS="$(ssh-keygen -lf "${USER_PATH}/.ssh/authorized_keys" 2>/dev/null || true)"
 else
-  echo "WARNING: authorized_keys is not available at ${USER_AUTHORIZED_KEYS_FILE}"
+  echo "WARNING: authorized_keys is not available at ${USER_AUTHORIZED_KEYS_FILE}" >&2
 fi
 
-# set user ownership
-chown -R "${USER_USERNAME}":"${USER_USERNAME}" "${USER_PATH}"
+# Set user ownership
+chown -R "${USER_USERNAME}:${USER_USERNAME}" "${USER_PATH}"
 
-# configure the trusted-user-CA-keys-file and the authorized-principals-file if the CA file exists
-if [ -f "${SERVER_TRUSTED_USER_CA_KEYS_FILE}" ]; then
-  CONFIG_TRUSTED_USER_CA_KEYS="-o TrustedUserCAKeys=$SERVER_TRUSTED_USER_CA_KEYS_FILE"
-  if [ ! -f "${SERVER_AUTHORIZED_PRINCIPALS_FILE}" ]; then
-    echo "${USER_USERNAME}" > "${SERVER_AUTHORIZED_PRINCIPALS_FILE}"
+# Generate hostkeys if none exist
+has_hostkeys=0
+for f in "${DATA_PATH}"/hostkeys/ssh_host_*; do
+  if [ -e "${f}" ]; then
+    has_hostkeys=1
+    break
   fi
-  CONFIG_AUTHORIZED_PRINCIPALS_FILE="-o AuthorizedPrincipalsFile=${SERVER_AUTHORIZED_PRINCIPALS_FILE}"
-fi
+done
 
-# generate the hostkeys if nothing exists
-if [ "$(ls -1 ${DATA_PATH}/hostkeys/ | wc -l)" -lt 1 ]; then
+if [ "${has_hostkeys}" -eq 0 ]; then
   mkdir -p "${DATA_PATH}/tmp/etc/ssh"
   /usr/bin/ssh-keygen -A -f "${DATA_PATH}/tmp"
-  mv ${DATA_PATH}/tmp/etc/ssh/* ${DATA_PATH}/hostkeys
-  rm -Rf "${DATA_PATH}/tmp"
+  mv "${DATA_PATH}"/tmp/etc/ssh/* "${DATA_PATH}/hostkeys/"
+  rm -rf "${DATA_PATH}/tmp"
 fi
 
-# configure the hostkeys and collect the hostkey fingerprints
-CONFIG_HOSTKEYS=""
-rm -f "${DATA_PATH}/hostkeys/hostkey.fingerprints"
-for hostkey_file in ${DATA_PATH}/hostkeys/ssh_host_*
-do
-  if [ "$(echo ${hostkey_file} | grep -c 'pub$')" -eq 1 ]; then
-    ssh-keygen -l -f "${hostkey_file}" >> "${DATA_PATH}/hostkeys/hostkey.fingerprints"
-  else
-    CONFIG_HOSTKEYS="${CONFIG_HOSTKEYS} -o HostKey=${hostkey_file}"
+# Build sshd argument list safely using POSIX positional parameters
+set -- -D -e -4 \
+  -o PasswordAuthentication=no \
+  -o KbdInteractiveAuthentication=no \
+  -o PermitEmptyPasswords=no \
+  -o "AuthorizedKeysFile=${USER_PATH}/.ssh/authorized_keys" \
+  -o "PubkeyAuthentication=${OPT_PUBKEY_AUTHENTICATION}" \
+  -o "GatewayPorts=${OPT_GATEWAY_PORTS}" \
+  -o "PermitTunnel=${OPT_PERMIT_TUNNEL}" \
+  -o "X11Forwarding=${OPT_X11_FORWARDING}" \
+  -o "AllowTcpForwarding=${OPT_ALLOW_TCP_FORWARDING}" \
+  -o "AllowAgentForwarding=${OPT_ALLOW_AGENT_FORWARDING}" \
+  -o "PermitRootLogin=${OPT_PERMIT_ROOT_LOGIN}" \
+  -o "ListenAddress=${OPT_LISTEN_ADDRESS}" \
+  -o "Port=${OPT_LISTEN_PORT}" \
+  -o "LogLevel=${OPT_LOGLEVEL}"
+
+# Configure TrustedUserCAKeys and AuthorizedPrincipalsFile if CA file exists
+if [ -f "${SERVER_TRUSTED_USER_CA_KEYS_FILE}" ]; then
+  if [ ! -f "${SERVER_AUTHORIZED_PRINCIPALS_FILE}" ]; then
+    printf '%s\n' "${USER_USERNAME}" > "${SERVER_AUTHORIZED_PRINCIPALS_FILE}"
   fi
+  set -- "$@" \
+    -o "TrustedUserCAKeys=${SERVER_TRUSTED_USER_CA_KEYS_FILE}" \
+    -o "AuthorizedPrincipalsFile=${SERVER_AUTHORIZED_PRINCIPALS_FILE}"
+fi
+
+# Configure hostkeys and collect hostkey fingerprints
+rm -f "${DATA_PATH}/hostkeys/hostkey.fingerprints"
+for hostkey_file in "${DATA_PATH}"/hostkeys/ssh_host_*; do
+  [ -e "${hostkey_file}" ] || continue
+  case "${hostkey_file}" in
+    *.pub)
+      ssh-keygen -l -f "${hostkey_file}" >> "${DATA_PATH}/hostkeys/hostkey.fingerprints"
+      ;;
+    *)
+      set -- "$@" -o "HostKey=${hostkey_file}"
+      ;;
+  esac
 done
 
 # =============================================================================
 
-# display information about the sshd making
+# Display startup diagnostics
 echo "hostname: $(hostname)"
-echo "ip addr: $(ip addr | grep 'inet ' | grep -v ' lo$' | xargs)"
+echo "ip addr: $(ip addr | grep 'inet ' | grep -v ' lo$' | xargs || true)"
 echo "username: ${USER_USERNAME}"
 echo "ssh-version: $(ssh -V 2>&1)"
 
-
 echo "sshkey-fingerprints:"
 if [ -n "${USER_AUTHORIZED_KEYS_FINGERPRINTS}" ]; then
-  echo "${USER_AUTHORIZED_KEYS_FINGERPRINTS}"
+  printf '%s\n' "${USER_AUTHORIZED_KEYS_FINGERPRINTS}"
 fi
+
 echo "hostkey-fingerprints:"
-echo "$(cat ${DATA_PATH}/hostkeys/hostkey.fingerprints)"
+if [ -f "${DATA_PATH}/hostkeys/hostkey.fingerprints" ]; then
+  cat "${DATA_PATH}/hostkeys/hostkey.fingerprints"
+fi
 
-# create the command_line used to invoke the sshd
-sshd_command="/usr/sbin/sshd -D -e -4 \
-  -o PasswordAuthentication=no \
-  -o KbdInteractiveAuthentication=no \
-  -o PermitEmptyPasswords=no \
-  -o AuthorizedKeysFile=${USER_PATH}/.ssh/authorized_keys \
-  ${CONFIG_HOSTKEYS} \
-  ${CONFIG_PUBKEY_AUTHENTICATION} \
-  ${CONFIG_TRUSTED_USER_CA_KEYS} \
-  ${CONFIG_AUTHORIZED_PRINCIPALS_FILE} \
-  ${CONFIG_GATEWAY_PORTS} \
-  ${CONFIG_PERMIT_TUNNEL} \
-  ${CONFIG_X11_FORWARDING} \
-  ${CONFIG_ALLOW_TCP_FORWARDING} \
-  ${CONFIG_ALLOW_AGENT_FORWARDING} \
-  ${CONFIG_PERMIT_ROOT_LOGIN} \
-  ${CONFIG_LISTEN_ADDRESS} \
-  ${CONFIG_LISTEN_PORT} \
-  ${CONFIG_LOGLEVEL}
-"
-
-echo "sshd_command: $(echo ${sshd_command} | xargs)"
-${sshd_command}
+echo "sshd_command: /usr/sbin/sshd $*"
+exec /usr/sbin/sshd "$@"

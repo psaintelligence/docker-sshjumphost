@@ -1,0 +1,26 @@
+# VCS
+.git/
+.gitignore
+.gitattributes
+
+# CI
+.github/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Local development, examples & tests
+dev/
+_dev/
+examples/
+tests/
+
+# Docs
+README.md
+LICENSE
+
+# OS
+.DS_Store
+Thumbs.db
