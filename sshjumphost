@@ -31,7 +31,8 @@ SSHD_LOGLEVEL="${SSHD_LOGLEVEL:-}"
 # =============================================================================
 
 if [ -n "${SSH_USERNAME}" ]; then
-  USER_USERNAME="$(printf '%s' "${SSH_USERNAME}" | tr -cd '0-9A-Za-z' | head -c 32 | tr '[:upper:]' '[:lower:]')"
+  cleaned_user="$(printf '%s' "${SSH_USERNAME}" | tr -cd '0-9A-Za-z' | head -c 32 | tr '[:upper:]' '[:lower:]')"
+  [ -n "${cleaned_user}" ] && USER_USERNAME="${cleaned_user}"
 fi
 
 if [ -n "${SSH_AUTHORIZED_KEYS}" ]; then
@@ -82,22 +83,22 @@ OPT_ALLOW_AGENT_FORWARDING="yes"
 OPT_PERMIT_ROOT_LOGIN="no"
 [ "${SSHD_PERMIT_ROOT_LOGIN}" = "yes" ] && OPT_PERMIT_ROOT_LOGIN="yes"
 
+OPT_LISTEN_ADDRESS="0.0.0.0"
 if [ -n "${SSHD_LISTEN_ADDRESS}" ]; then
-  OPT_LISTEN_ADDRESS="$(printf '%s' "${SSHD_LISTEN_ADDRESS}" | tr -cd '.:0-9' | head -c 32)"
-else
-  OPT_LISTEN_ADDRESS="0.0.0.0"
+  cleaned_addr="$(printf '%s' "${SSHD_LISTEN_ADDRESS}" | tr -cd '.0-9' | head -c 32)"
+  [ -n "${cleaned_addr}" ] && OPT_LISTEN_ADDRESS="${cleaned_addr}"
 fi
 
+OPT_LISTEN_PORT="22"
 if [ -n "${SSHD_LISTEN_PORT}" ]; then
-  OPT_LISTEN_PORT="$(printf '%s' "${SSHD_LISTEN_PORT}" | tr -cd '0-9' | head -c 8)"
-else
-  OPT_LISTEN_PORT="22"
+  cleaned_port="$(printf '%s' "${SSHD_LISTEN_PORT}" | tr -cd '0-9' | head -c 8)"
+  [ -n "${cleaned_port}" ] && OPT_LISTEN_PORT="${cleaned_port}"
 fi
 
+OPT_LOGLEVEL="INFO"
 if [ -n "${SSHD_LOGLEVEL}" ]; then
-  OPT_LOGLEVEL="$(printf '%s' "${SSHD_LOGLEVEL}" | tr -cd '0-9A-Za-z' | head -c 32)"
-else
-  OPT_LOGLEVEL="INFO"
+  cleaned_loglevel="$(printf '%s' "${SSHD_LOGLEVEL}" | tr -cd '0-9A-Za-z' | head -c 32)"
+  [ -n "${cleaned_loglevel}" ] && OPT_LOGLEVEL="${cleaned_loglevel}"
 fi
 
 # =============================================================================
@@ -106,7 +107,7 @@ fi
 if ! id -u "${USER_USERNAME}" >/dev/null 2>&1; then
   addgroup --quiet --gid "${USER_GID}" "${USER_USERNAME}"
   adduser --quiet --comment "" --disabled-password --home "${USER_PATH}" --shell "${USER_SHELL}" --ingroup "${USER_USERNAME}" --uid "${USER_UID}" "${USER_USERNAME}"
-  sed -i "s/${USER_USERNAME}:!/${USER_USERNAME}:*/g" /etc/shadow
+  usermod -p '*' "${USER_USERNAME}"
 fi
 
 # Establish user authorized_keys file
@@ -126,8 +127,8 @@ chown -R "${USER_USERNAME}:${USER_USERNAME}" "${USER_PATH}"
 
 # Generate hostkeys if none exist
 has_hostkeys=0
-for f in "${DATA_PATH}"/hostkeys/ssh_host_*; do
-  if [ -e "${f}" ]; then
+for f in "${DATA_PATH}"/hostkeys/ssh_host_*_key; do
+  if [ -f "${f}" ]; then
     has_hostkeys=1
     break
   fi
@@ -160,7 +161,12 @@ set -- -D -e -4 \
 # Configure TrustedUserCAKeys and AuthorizedPrincipalsFile if CA file exists
 if [ -f "${SERVER_TRUSTED_USER_CA_KEYS_FILE}" ]; then
   if [ ! -f "${SERVER_AUTHORIZED_PRINCIPALS_FILE}" ]; then
-    printf '%s\n' "${USER_USERNAME}" > "${SERVER_AUTHORIZED_PRINCIPALS_FILE}"
+    if [ -w "$(dirname "${SERVER_AUTHORIZED_PRINCIPALS_FILE}")" ]; then
+      printf '%s\n' "${USER_USERNAME}" > "${SERVER_AUTHORIZED_PRINCIPALS_FILE}"
+    else
+      SERVER_AUTHORIZED_PRINCIPALS_FILE="/run/sshd/authorized_principals"
+      printf '%s\n' "${USER_USERNAME}" > "${SERVER_AUTHORIZED_PRINCIPALS_FILE}"
+    fi
   fi
   set -- "$@" \
     -o "TrustedUserCAKeys=${SERVER_TRUSTED_USER_CA_KEYS_FILE}" \
@@ -169,16 +175,14 @@ fi
 
 # Configure hostkeys and collect hostkey fingerprints
 rm -f "${DATA_PATH}/hostkeys/hostkey.fingerprints"
-for hostkey_file in "${DATA_PATH}"/hostkeys/ssh_host_*; do
-  [ -e "${hostkey_file}" ] || continue
-  case "${hostkey_file}" in
-    *.pub)
-      ssh-keygen -l -f "${hostkey_file}" >> "${DATA_PATH}/hostkeys/hostkey.fingerprints"
-      ;;
-    *)
-      set -- "$@" -o "HostKey=${hostkey_file}"
-      ;;
-  esac
+for hostkey_file in "${DATA_PATH}"/hostkeys/ssh_host_*_key.pub; do
+  [ -f "${hostkey_file}" ] || continue
+  ssh-keygen -l -f "${hostkey_file}" >> "${DATA_PATH}/hostkeys/hostkey.fingerprints"
+done
+for hostkey_file in "${DATA_PATH}"/hostkeys/ssh_host_*_key; do
+  [ -f "${hostkey_file}" ] || continue
+  chmod 600 "${hostkey_file}" 2>/dev/null || true
+  set -- "$@" -o "HostKey=${hostkey_file}"
 done
 
 # =============================================================================

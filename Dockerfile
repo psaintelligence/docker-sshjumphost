@@ -51,4 +51,7 @@ LABEL org.opencontainers.image.title="Docker SSH JumpHost" \
 EXPOSE 22
 VOLUME /data/hostkeys
 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["sh", "-c", "nc -z 127.0.0.1 \"${SSHD_LISTEN_PORT:-22}\""]
+
 ENTRYPOINT ["/usr/sbin/sshjumphost"]
