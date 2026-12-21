@@ -17,7 +17,7 @@ permissions: {}
 
 jobs:
   container:
-    uses: psaintelligence/github-workflows-public/.github/workflows/container-publish.yml@b1e23c289c5910602283fec97d983607f673dd21 # v1.1.0
+    uses: psaintelligence/github-workflows-public/.github/workflows/container-publish.yml@40fccf559cb4288397797447a1f896c4775bdea3 # v1.3.1
     permissions:
       contents: read
       packages: write
